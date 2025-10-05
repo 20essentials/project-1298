@@ -1,0 +1,285 @@
+---
+import Camera from './Camera.astro';
+---
+
+<Camera />
+
+<div class='canvas'>
+  <svg
+    class='canvas__svg'
+    viewBox='0 0 1920 1080'
+    preserveAspectRatio='xMidYMid slice'></svg>
+  <div class='canvas__controls'>
+    <button class='canvas__btn canvas__btn--fill canvas__btn--active'>
+      <svg class='canvas__btn-icon'>
+        <path d='M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z'></path>
+      </svg>
+    </button>
+    <button class='canvas__btn canvas__btn--delete'>
+      <svg viewBox='0 0 24 24' class='canvas__btn-icon'>
+        <polyline points='3 6 5 6 21 6'></polyline>
+        <path
+          d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
+        ></path>
+        <line x1='10' y1='11' x2='10' y2='17'></line>
+        <line x1='14' y1='11' x2='14' y2='17'></line>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+  import { gsap } from 'gsap';
+  import { Draggable } from 'gsap/Draggable';
+  import { SVG } from '@svgdotjs/svg.js';
+  import { v4 as uuidv4 } from 'uuid';
+  import { spline } from '@georgedoescode/spline';
+  import { baseUrl } from '@/utils/functions';
+
+  console.clear();
+
+  const pop = new Audio(
+    baseUrl('/assets/navigation_forward-selection-minimal.wav')
+  );
+  const createSound = new Audio(baseUrl('/assets/ui_unlock.wav'));
+  const btnClickSound = new Audio(baseUrl('/assets/ui_lock.wav'));
+
+  gsap.registerPlugin(Draggable);
+
+  gsap.registerEffect({
+    name: 'elasticIn',
+    effect: (targets, config) => gsap.to(targets, { ...config }),
+    defaults: {
+      scale: 1,
+      transformOrigin: '50%',
+      duration: 1.5,
+      ease: 'elastic.out(1,0.3)'
+    }
+  });
+
+  gsap.registerEffect({
+    name: 'scaleOut',
+    effect: (targets, config) => gsap.to(targets, { ...config }),
+    defaults: {
+      scale: 0,
+      transformOrigin: '50%',
+      duration: 0.25,
+      overwrite: true
+    }
+  });
+
+  type Point = { id: string; x: number; y: number; el: any };
+  type Shape = {
+    id: string;
+    points: Point[];
+    dummyPath: any;
+    pathEl: any;
+    pathData: string;
+    isClosed: boolean;
+    group: any;
+    draggableGroup: any;
+    fill: string;
+  };
+
+  const canvasEl = document.querySelector('.canvas__svg') as SVGSVGElement;
+  if (!canvasEl) throw new Error('SVG canvas not found');
+
+  const canvas = {
+    svg: SVG(canvasEl),
+    currentShape: null as Shape | null,
+    shapes: [] as Shape[],
+    buttons: {
+      delete: document.querySelector('.canvas__btn--delete'),
+      fill: document.querySelector('.canvas__btn--fill')
+    }
+  };
+
+  function createShape(): Shape {
+    const id = uuidv4();
+    const group = canvas.svg.group().attr('id', id);
+    const draggableGroup = Draggable.create(group.node)[0];
+
+    return {
+      id,
+      points: [],
+      dummyPath: group.path().attr('class', 'canvas__dummy-shape'),
+      pathEl: group.path().attr('class', 'canvas__shape'),
+      pathData: '',
+      isClosed: false,
+      group,
+      draggableGroup,
+      fill: `hsl(${Math.random() * 260}, 100%, 80%)`
+    };
+  }
+
+  canvas.shapes.push(createShape());
+  canvas.currentShape = canvas.shapes[0];
+
+  function getRelativeCoords(evt: MouseEvent) {
+    const pt = canvas.svg.node.createSVGPoint();
+    pt.x = evt.clientX;
+    pt.y = evt.clientY;
+    return pt.matrixTransform(canvas.svg.node.getScreenCTM()!.inverse());
+  }
+
+  function createPoint(x: number, y: number): Point {
+    const id = uuidv4();
+    const el = canvas
+      .currentShape!.group.circle(24)
+      .cx(x)
+      .cy(y)
+      .attr('data-index', canvas.currentShape!.points.length)
+      .attr('data-point-id', id)
+      .attr('class', 'canvas__point')
+      .scale(0);
+
+    el.node.addEventListener('mouseenter', () =>
+      gsap.to(el.node, { duration: 0.25, fill: '#000' })
+    );
+    el.node.addEventListener('mouseleave', () =>
+      gsap.to(el.node, { duration: 0.25, fill: '#fff' })
+    );
+
+    gsap.effects.elasticIn(el.node);
+
+    Draggable.create(el.node, {
+      onPress(e) {
+        e.stopPropagation();
+      },
+      onDrag(e) {
+        const { x, y } = getRelativeCoords(e as unknown as MouseEvent);
+        const point = canvas.currentShape!.points.find(p => p.id === id)!;
+        point.x = x - canvas.currentShape!.draggableGroup.x;
+        point.y = y - canvas.currentShape!.draggableGroup.y;
+        if (canvas.currentShape!.isClosed) setShapePathClosed();
+        else setShapePathOpen();
+        renderShapePath(0);
+      }
+    });
+
+    return { id, x, y, el };
+  }
+
+  function addPointToShape(evt: MouseEvent) {
+    pop.currentTime = 0;
+    pop.play();
+    const { x, y } = getRelativeCoords(evt);
+    canvas.currentShape!.points.push(
+      createPoint(
+        x - canvas.currentShape!.draggableGroup.x,
+        y - canvas.currentShape!.draggableGroup.y
+      )
+    );
+  }
+
+  function setShapePathOpen() {
+    canvas.currentShape!.pathData = spline(canvas.currentShape!.points, 1, false);
+  }
+  function setShapePathClosed() {
+    canvas.currentShape!.pathData = spline(canvas.currentShape!.points, 1, true);
+  }
+
+  function renderShapePath(dur = 1) {
+    const path = canvas.currentShape!.pathEl.node;
+    gsap.set(path, { attr: { d: canvas.currentShape!.pathData } });
+    const l = path.getTotalLength();
+    gsap.set(path, { strokeDasharray: l });
+    gsap.fromTo(
+      path,
+      { strokeDashoffset: l },
+      { strokeDashoffset: 0, duration: dur, ease: 'expo.out' }
+    );
+  }
+
+  function closeShape() {
+    createSound.play();
+    setShapePathClosed();
+    renderShapePath();
+    canvas.currentShape!.isClosed = true;
+    canvas.currentShape!.pathEl.attr('class', 'canvas__shape');
+    canvas.currentShape!.group.attr('class', 'closed');
+    gsap.set(canvas.currentShape!.dummyPath, { opacity: 0 });
+    gsap.fromTo(
+      [
+        canvas.currentShape!.pathEl.node,
+        canvas.currentShape!.group.node.querySelectorAll('.canvas__point')
+      ],
+      { scale: 0.75, transformOrigin: '50%' },
+      {
+        scale: 1,
+        transformOrigin: '50%',
+        duration: 1,
+        ease: 'elastic.out(1,0.3)'
+      }
+    );
+    gsap.fromTo(
+      canvas.currentShape!.pathEl.node,
+      { fill: 'hsl(140,0%,100%)' },
+      { duration: 0.5, fill: canvas.currentShape!.fill }
+    );
+  }
+
+  canvasEl.addEventListener('click', (e: MouseEvent) => {
+    if ((e.target as HTMLElement).classList.contains('canvas__svg')) {
+      if (canvas.currentShape!.isClosed) {
+        gsap.effects.scaleOut('.canvas__point');
+        canvas.shapes.push(createShape());
+        canvas.currentShape = canvas.shapes[canvas.shapes.length - 1];
+      }
+      addPointToShape(e);
+      setShapePathOpen();
+      renderShapePath();
+    }
+    if ((e.target as HTMLElement).classList.contains('canvas__point')) {
+      if ((e.target as HTMLElement).getAttribute('data-index') === '0')
+        closeShape();
+    }
+  });
+
+  canvas.buttons.delete?.addEventListener('click', () => {
+    btnClickSound.play();
+    gsap.to(canvas.currentShape!.group.node, {
+      opacity: 0,
+      onComplete: () => {
+        canvas.currentShape!.group.remove();
+        canvas.shapes.push(createShape());
+        canvas.currentShape = canvas.shapes[canvas.shapes.length - 1];
+      }
+    });
+  });
+
+  canvas.buttons.fill?.addEventListener('click', e => {
+    e.stopPropagation();
+    btnClickSound.play();
+    if (canvas.currentShape!.isClosed) {
+      gsap.set(canvas.currentShape!.pathEl.node, {
+        fill: `hsl(${Math.random() * 260},100%,80%)`
+      });
+    }
+  });
+
+  window.addEventListener('mousemove', event => {
+    const { x, y } = getRelativeCoords(event);
+    const points = [
+      ...canvas.currentShape!.points,
+      {
+        x: x - canvas.currentShape!.draggableGroup.x,
+        y: y - canvas.currentShape!.draggableGroup.y
+      }
+    ];
+    gsap.set(canvas.currentShape!.dummyPath.node, {
+      attr: { d: spline(points, 1, false) }
+    });
+  });
+
+  gsap.fromTo(
+    '.canvas',
+    { opacity: 0, y: 50 },
+    { opacity: 1, y: 0, duration: 0.5 }
+  );
+  gsap.fromTo(
+    'button',
+    { opacity: 0, y: 50 },
+    { opacity: 1, y: 0, duration: 1.5, stagger: 0.1, ease: 'elastic.out(1,0.3)' }
+  );
+</script>

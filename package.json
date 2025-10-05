@@ -1,0 +1,24 @@
+{
+  "name": "my-project",
+  "type": "module",
+  "version": "0.0.1",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "deploy": "pnpm gh-pages -d dist/"
+  },
+  "dependencies": {
+    "@georgedoescode/spline": "^1.0.1",
+    "@svgdotjs/svg.js": "^3.2.5",
+    "@types/uuid": "^11.0.0",
+    "@zumer/snapdom": "1.9.11",
+    "astro": "5.13.5",
+    "gsap": "3.13.0",
+    "uuid": "^13.0.0"
+  },
+  "devDependencies": {
+    "gh-pages": "6.3.0"
+  }
+}
